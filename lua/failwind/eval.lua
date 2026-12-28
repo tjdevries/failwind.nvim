@@ -73,8 +73,8 @@ css_functions = {
     end
 
     if s == 0 then
-      local r = l * 255
-      return r, r, r
+      local r = math.floor(l * 255 + 0.5)
+      return css_functions.rgb(ctx, r, r, r)
     end
 
     local q = l < 0.5 and l * (1 + s) or l + s - l * s
