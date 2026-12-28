@@ -30,53 +30,87 @@ M.read_file = function(filename)
   return M.fix_stupid_treesitter_brace(lines)
 end
 
+local OPENING_BRACE_PLACEHOLDER = "FAILWIND_UNICODE_OPENING_BRACE"
+local BYTE_SQUOTE = 39 -- "'"
+local BYTE_DQUOTE = 34 -- '"'
+local BYTE_LBRACE = 123 -- "{"
+
+local function escape_line_braces(line)
+  local len = #line
+  local state = 0 -- 0 = outside quotes, 1 = inside single quotes, 2 = inside double quotes
+  local chunk_start = 1
+  local parts = nil
+  local nparts = 0
+
+  for idx = 1, len do
+    local b = line:byte(idx)
+    if state == 1 then
+      if b == BYTE_SQUOTE then
+        state = 0
+      elseif b == BYTE_LBRACE then
+        if not parts then
+          parts = {}
+        end
+        if idx > chunk_start then
+          nparts = nparts + 1
+          parts[nparts] = line:sub(chunk_start, idx - 1)
+        end
+        nparts = nparts + 1
+        parts[nparts] = OPENING_BRACE_PLACEHOLDER
+        chunk_start = idx + 1
+      end
+    elseif state == 2 then
+      if b == BYTE_DQUOTE then
+        state = 0
+      elseif b == BYTE_LBRACE then
+        if not parts then
+          parts = {}
+        end
+        if idx > chunk_start then
+          nparts = nparts + 1
+          parts[nparts] = line:sub(chunk_start, idx - 1)
+        end
+        nparts = nparts + 1
+        parts[nparts] = OPENING_BRACE_PLACEHOLDER
+        chunk_start = idx + 1
+      end
+    else
+      if b == BYTE_SQUOTE then
+        state = 1
+      elseif b == BYTE_DQUOTE then
+        state = 2
+      end
+    end
+  end
+
+  if not parts then
+    return line
+  end
+
+  if chunk_start <= len then
+    nparts = nparts + 1
+    parts[nparts] = line:sub(chunk_start, len)
+  end
+
+  return table.concat(parts, "", 1, nparts)
+end
+
 --- Fix the dumb { problem in strings
 ---@param lines string[]|string
 ---@return string
 M.fix_stupid_treesitter_brace = function(lines)
   if type(lines) == "string" then
+    if not lines:find("{", 1, true) then
+      return lines
+    end
     lines = vim.split(lines, "\n")
   end
 
-  for i, line in ipairs(lines) do
-    local newline = ""
-
-    local inside_single_string = false
-    local inside_double_string = false
-
-    for idx = 1, #line do
-      if inside_single_string then
-        if line:sub(idx, idx) == "'" then
-          inside_single_string = false
-          newline = newline .. "'"
-        elseif line:sub(idx, idx) == "{" then
-          newline = newline .. [[FAILWIND_UNICODE_OPENING_BRACE]]
-        else
-          newline = newline .. line:sub(idx, idx)
-        end
-      elseif inside_double_string then
-        if line:sub(idx, idx) == '"' then
-          inside_double_string = false
-          newline = newline .. '"'
-        elseif line:sub(idx, idx) == "{" then
-          newline = newline .. [[FAILWIND_UNICODE_OPENING_BRACE]]
-        else
-          newline = newline .. line:sub(idx, idx)
-        end
-      else
-        if line:sub(idx, idx) == "'" then
-          inside_single_string = true
-          newline = newline .. "'"
-        elseif line:sub(idx, idx) == '"' then
-          inside_double_string = true
-          newline = newline .. '"'
-        else
-          newline = newline .. line:sub(idx, idx)
-        end
-      end
+  for i = 1, #lines do
+    local line = lines[i]
+    if line:find("{", 1, true) then
+      lines[i] = escape_line_braces(line)
     end
-
-    lines[i] = newline
   end
   return table.concat(lines, "\n")
 end
